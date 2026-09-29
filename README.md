@@ -130,8 +130,8 @@ ONNX -> graph_surgery(CVFlow) -> prepare.py(CNNGen/DRA) -> Task Composer -> Flex
 
 生成的 `ambapb.ckpt.onnx`、最终模型、`run*.sh` 和元数据位于
 `modes/<mode>/outputs/compile/ambarella/`。最终模型统一命名为
-`<模式名>_<模型类别>_<宽>x<高>_<auto_resize|no_auto_resize>_<YYYYMMDD>.bin`，例如
-`basketball_yolov8_3328x1024_auto_resize_20260921.bin`。模型类别由同一配置中的
+`<模式名>_<模型类别>_<宽>x<高>_<auto_letterbox|no_auto_resize>_<YYYYMMDD>.bin`，例如
+`basketball_yolov8_3328x1024_auto_letterbox_20260929.bin`。模型类别由同一配置中的
 `model_category` 显式指定，尺寸取 ONNX 第一输入的逻辑宽高；日期为本次编译日期。
 `flexidag_schdr` 显示的运行时 label 使用该文件名（去掉 `.bin`）的前 22 个字符；这是
 CVTools 对 `USR_NETWORK` 的长度上限，不能容纳完整文件名，但 label 始终是文件名的直接
@@ -1321,13 +1321,19 @@ input:
   hardware_resize:
     enabled: true
     dynamic: true
+    # 宽高比不一致时自动等比例缩放并居中填边。
+    # NV12 Y 平面填充值；UV 固定为中性灰 128。
+    padding_value: 114
     max_width: 4096
     max_height: 2160
 io:
   mode: 1
 ```
 
-转换器会把 Y/UV resize、NV12 到 RGB、归一化和网络编入同一个 FlexiBin。这里的
+转换器会把 Y/UV resize、NV12 到 RGB、归一化和网络编入同一个 FlexiBin。动态缩放固定
+采用 letterbox：宽高比相同时完整映射，不同时保持宽高比，将有效区域对齐到 4 个亮度
+像素，并居中填充 `Y=padding_value, UV=128`，以保证 NV12 色度采样对齐。运行时现有
+`model_config.json` 的 `"supportsResize": true` 会同时启用对应的去 padding 坐标还原。这里的
 `max_width`/`max_height` 只决定编译时资源上限，不是固定输入尺寸；每帧实际尺寸和
 可选 ROI 由 PicInfo 提供，并在 CVTask 中生成 VP resize 参数。实际 NV12 宽高、ROI
 起点和 ROI 宽高都必须为偶数，且不能超过该上限。网络逻辑尺寸仍取 ONNX 输入形状，
