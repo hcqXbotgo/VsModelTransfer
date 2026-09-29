@@ -419,7 +419,7 @@ def _replace_once(source, old, new, description):
     return source.replace(old, new, 1)
 
 
-def _patch_dynamic_resize_vas(path, input_name, model_size):
+def _patch_dynamic_resize_vas(path, input_name, model_size, padding_value):
     """Replace CNNGen's fixed SGL resize with runtime-controlled VP resize."""
     model_width, model_height = model_size
     source_y = input_name + "_y"
@@ -446,6 +446,7 @@ def _patch_dynamic_resize_vas(path, input_name, model_size):
         pattern = re.compile(
             r"    VP_resamp\(" + re.escape(image) +
             r",\s*\n.*?\n\s*\);", re.DOTALL)
+        padding = padding_value if image == source_y else 128
         replacement = (
             "    VP_variableresamp({image}, {dzoom},\n"
             "              VP_tensor({output}, u8(0), "
@@ -454,11 +455,12 @@ def _patch_dynamic_resize_vas(path, input_name, model_size):
             "              replicate_h = false,\n"
             "              resamp_mode = 0,\n"
             "              out_w = {width},\n"
-            "              out_h = {height}\n"
+            "              out_h = {height},\n"
+            "              padding_constant = {padding}.0\n"
             "             );"
         ).format(image=image, dzoom=dzoom, output=output,
                  channels=1 if image == source_y else 2,
-                 width=out_width, height=out_height)
+                 width=out_width, height=out_height, padding=padding)
         text, count = pattern.subn(replacement, text, count=1)
         if count != 1:
             raise SystemExit(
@@ -504,12 +506,13 @@ def _patch_dynamic_resize_cvtask(c_path, h_path, task_name, model_size,
             "    {0}_dram_t {1}_dram;\n"
             "}};".format(task_name, task_name),
             "DRAM scratchpad declaration")
-    if "    uint32_t dzoom[4];" not in source:
+    if "    uint32_t dzoom_y[4];" not in source:
         source = _replace_once(
             source,
             "    amba_roi_config_t p_cfg_msg;\n};",
             "    amba_roi_config_t p_cfg_msg;\n"
-            "    uint32_t dzoom[4];\n};",
+            "    uint32_t dzoom_y[4];\n"
+            "    uint32_t dzoom_uv[4];\n};",
             "CMEM scratchpad declaration")
     feedback_desc = re.compile(
         r"    \.num_feedback = 2,\n"
@@ -525,25 +528,53 @@ def _patch_dynamic_resize_cvtask(c_path, h_path, task_name, model_size,
 
     feedback_start = source.index("    // Feedback buffers")
     feedback_end = source.index("    // Output buffers", feedback_start)
-    dynamic_block = """    // Runtime resize parameters use VP 19.13 phase increments. Both
-    // NV12 planes use the same ratio because UV is half-sized in both axes.
-    cmem->dzoom[0] = (cmem->img_ctx.roi_width << 13) / {model_width}U;
-    cmem->dzoom[1] = (cmem->img_ctx.roi_height << 13) / {model_height}U;
-    cmem->dzoom[2] = 0U;
-    cmem->dzoom[3] = 0U;
+    resize_math = """    // Preserve the ROI aspect ratio and align the content extent to four
+    // luma pixels. This keeps both the NV12 padding and UV sample grid even.
+    uint32_t content_width = {model_width}U;
+    uint32_t content_height = {model_height}U;
+    uint32_t pad_x, pad_y;
+    if ((cmem->img_ctx.roi_width * {model_height}U) >=
+        (cmem->img_ctx.roi_height * {model_width}U)) {{
+        content_height = (((cmem->img_ctx.roi_height * {model_width}U) +
+                           (cmem->img_ctx.roi_width * 2U)) /
+                          (cmem->img_ctx.roi_width * 4U)) * 4U;
+        if (content_height < 4U) content_height = 4U;
+        if (content_height > {model_height}U) content_height = {model_height}U;
+    }} else {{
+        content_width = (((cmem->img_ctx.roi_width * {model_height}U) +
+                          (cmem->img_ctx.roi_height * 2U)) /
+                         (cmem->img_ctx.roi_height * 4U)) * 4U;
+        if (content_width < 4U) content_width = 4U;
+        if (content_width > {model_width}U) content_width = {model_width}U;
+    }}
+    pad_x = ({model_width}U - content_width) / 2U;
+    pad_y = ({model_height}U - content_height) / 2U;
+    cmem->dzoom_y[0] = ((cmem->img_ctx.roi_width << 13) +
+                        (content_width / 2U)) / content_width;
+    cmem->dzoom_y[1] = ((cmem->img_ctx.roi_height << 13) +
+                        (content_height / 2U)) / content_height;
+    cmem->dzoom_y[2] = 0U - (pad_x * cmem->dzoom_y[0]);
+    cmem->dzoom_y[3] = 0U - (pad_y * cmem->dzoom_y[1]);
+    cmem->dzoom_uv[0] = cmem->dzoom_y[0];
+    cmem->dzoom_uv[1] = cmem->dzoom_y[1];
+    cmem->dzoom_uv[2] = 0U - ((pad_x / 2U) * cmem->dzoom_uv[0]);
+    cmem->dzoom_uv[3] = 0U - ((pad_y / 2U) * cmem->dzoom_uv[1]);
+""".format(model_width=model_width, model_height=model_height)
+    dynamic_block = """    // Runtime resize parameters use signed VP 19.13 phases.
+{resize_math}
     status = vishw_dma_cmem_to_dxofsaddr(
         status,
         pCVTaskEnv->DRAM_temporary_scratchpad_dxaddr,
         visorc_offsetof(struct DRAM_temporary_scratchpad, dzoom_y),
-        cmem->dzoom,
-        sizeof(cmem->dzoom)
+        cmem->dzoom_y,
+        sizeof(cmem->dzoom_y)
     );
     status = vishw_dma_cmem_to_dxofsaddr(
         status,
         pCVTaskEnv->DRAM_temporary_scratchpad_dxaddr,
         visorc_offsetof(struct DRAM_temporary_scratchpad, dzoom_uv),
-        cmem->dzoom,
-        sizeof(cmem->dzoom)
+        cmem->dzoom_uv,
+        sizeof(cmem->dzoom_uv)
     );
     if (is_err(status)) {{
         P_DEBUG(cis_id, "   > Error: dynamic resize parameter DMA failed (%u).\\n",
@@ -559,9 +590,8 @@ def _patch_dynamic_resize_cvtask(c_path, h_path, task_name, model_size,
     {task_name}_r_args->images_dzoom_uv_dxofs =
         visorc_offsetof(struct DRAM_temporary_scratchpad, dzoom_uv);
 
-""".format(task_name=task_name, model_width=model_width,
-           model_height=model_height)
-    if "Runtime resize parameters use VP 19.13" not in source:
+""".format(task_name=task_name, resize_math=resize_math.rstrip())
+    if "Runtime resize parameters use signed VP 19.13" not in source:
         source = source[:feedback_start] + dynamic_block + source[feedback_end:]
 
     roi_pattern = re.compile(
@@ -676,7 +706,7 @@ def _patch_metadata_info_json(path, input_name, model_size, max_size):
 
 
 def _enable_dynamic_hardware_resize(workdir, network, input_name, model_size,
-                                    max_size, container, env):
+                                    max_size, padding_value, container, env):
     """Regenerate and package one FlexiDAG with per-frame NV12 resizing."""
     frag_root = (workdir / "out" / "prepare" / "cnngen_out" / network /
                  "frag-out")
@@ -688,7 +718,7 @@ def _enable_dynamic_hardware_resize(workdir, network, input_name, model_size,
             "found {} under {}".format(len(metanodes), frag_root))
     source_node = metanodes[0]
     vas_path = source_node / (source_node.name + ".vas")
-    _patch_dynamic_resize_vas(vas_path, input_name, model_size)
+    _patch_dynamic_resize_vas(vas_path, input_name, model_size, padding_value)
 
     vas_command = ["vas", vas_path.name, "-auto", "-nvp"]
     command = (_container_command(container, vas_command, source_node, env)
@@ -800,7 +830,7 @@ def _model_artifact_name(mode, model_category, width, height,
                          resize_enabled, build_date=None):
     mode = _artifact_component(mode, "mode")
     category = _artifact_component(model_category, "model_category")
-    resize = "auto_resize" if resize_enabled else "no_auto_resize"
+    resize = "auto_letterbox" if resize_enabled else "no_auto_resize"
     date = build_date or datetime.now().strftime("%Y%m%d")
     if not re.fullmatch(r"\d{8}", str(date)):
         raise SystemExit(
@@ -909,6 +939,11 @@ def convert(config_path, mode, workspace, output_dir, container=None, dry_run=Fa
     resize_cfg = input_cfg.get("hardware_resize", {}) or {}
     resize_enabled = bool(resize_cfg.get("enabled", False))
     resize_dynamic = bool(resize_cfg.get("dynamic", False))
+    padding_value = int(resize_cfg.get("padding_value", 114))
+    if not 0 <= padding_value <= 255:
+        raise SystemExit(
+            "Ambarella input.hardware_resize.padding_value must be between "
+            "0 and 255; got {} in {}".format(padding_value, config_path))
     source_width = int(resize_cfg.get("max_width", 0) or 0)
     source_height = int(resize_cfg.get("max_height", 0) or 0)
     if resize_enabled:
@@ -931,6 +966,9 @@ def convert(config_path, mode, workspace, output_dir, container=None, dry_run=Fa
         if (model_width & 1) != 0 or (model_height & 1) != 0:
             raise SystemExit(
                 "Ambarella input.hardware_resize requires an even-sized model input")
+        if (model_width & 3) != 0 or (model_height & 3) != 0:
+            raise SystemExit(
+                "Ambarella letterbox requires model width/height divisible by 4")
     else:
         if not shapes or len(shapes[0]) != 4:
             raise SystemExit(
@@ -957,8 +995,9 @@ def convert(config_path, mode, workspace, output_dir, container=None, dry_run=Fa
     print("Ambarella FlexiDAG I/O mode:", io_mode)
     if resize_enabled:
         print("Ambarella dynamic hardware resize: <= {}x{} -> {}x{} "
-              "(single graph)".format(
-            source_width, source_height, model_width, model_height))
+              "(single graph, automatic letterbox, padding Y={} UV=128)".format(
+            source_width, source_height, model_width, model_height,
+            padding_value))
     print("Ambarella workdir:", workdir)
     print("Ambarella output:", requested_output)
     print("Ambarella compiled model:", requested_output / model_artifact_name)
@@ -1096,7 +1135,7 @@ def convert(config_path, mode, workspace, output_dir, container=None, dry_run=Fa
     if resize_enabled:
         _enable_dynamic_hardware_resize(
             workdir, network, input_names[0], (model_width, model_height),
-            (source_width, source_height), container, env)
+            (source_width, source_height), padding_value, container, env)
 
     requested_output.mkdir(parents=True, exist_ok=True)
     build_output = workdir / "out" / "deploy" / "build_output"

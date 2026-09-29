@@ -16,6 +16,7 @@ input:
   hardware_resize:
     enabled: true
     dynamic: true
+    padding_value: 114
     max_width: 4096
     max_height: 2160
   roi_scale: 0

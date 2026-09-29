@@ -23,6 +23,8 @@ input:
   hardware_resize:
     enabled: true
     dynamic: true
+    # Aspect-ratio mismatches are padded automatically with YOLO gray.
+    padding_value: 114
     max_width: 4096
     max_height: 2160
   # Used only when io.mode is 1 (picinfo). 9999 selects a centered ROI.
