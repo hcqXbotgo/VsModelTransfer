@@ -1,0 +1,21 @@
+model: modes/single_feature/outputs/quant/osnet_x0_25_full_bs256_no_contiguous_opset13_compile_model.onnx
+quantize: modes/single_feature/outputs/quant/osnet_x0_25_full_bs256_no_contiguous_opset13_quant_param.yaml
+output: modes/single_feature/outputs/compile/vs859/single_feature_osnet_128x256_int16.mgz
+# StatlasCompile opt=2 crashes in LayerGroup on this OSNet graph.  opt=0
+# keeps one layer per group and produces a valid INT16 FlexiDAG.
+optimze_level: 0
+target: VS859
+mode: 0
+cluster_id: 0
+core_num: 1
+preprocess_en: 1
+preprocess:
+  model_input_type: 1
+  # Runtime input is NV12; the model receives RGB planar after preprocessing.
+  pre_input_type: 4
+  pre_color_range: 0
+  pre_shape: [1, 3, 256, 128]
+  pre_stride: [1, 3, 256, 128]
+  mean: [0.0, 0.0, 0.0]
+  std: [0.0039215686, 0.0039215686, 0.0039215686]
+output_tensor_cast: 1

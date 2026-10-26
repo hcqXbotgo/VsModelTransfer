@@ -1,0 +1,19 @@
+model: modes/single_jersey/outputs/quant/jersey_number_classify_finetune_20260914_181209_statlas_deploy_model.onnx
+quantize: modes/single_jersey/outputs/quant/jersey_number_classify_finetune_20260914_181209_statlas_quant_param.yaml
+output: modes/single_jersey/outputs/compile/vs859/single_jersey_mobilenetv3_128x128_int16.mgz
+optimze_level: 2
+target: VS859
+mode: 0
+cluster_id: 0
+core_num: 1
+preprocess_en: 1
+preprocess:
+  model_input_type: 1
+  # Runtime input is NV12; the model receives normalized RGB planar data.
+  pre_input_type: 4
+  pre_color_range: 0
+  pre_shape: [1, 3, 128, 128]
+  pre_stride: [1, 3, 128, 128]
+  mean: [0.485, 0.456, 0.406]
+  std: [0.229, 0.224, 0.225]
+output_tensor_cast: 1

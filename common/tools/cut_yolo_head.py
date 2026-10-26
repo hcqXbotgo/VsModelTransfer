@@ -8,6 +8,7 @@ import onnx
 from onnx import shape_inference
 
 import cut_yolov5_head
+import cut_yolov8_pose_head
 import cut_yolov8_head
 import cut_yolo26_head
 
@@ -17,6 +18,11 @@ def cut_head(input_path, output_path):
     if cut_yolov5_head.find_cut_points(model):
         print('[cut_yolo_head] detected YOLOv5 three-scale Detect head')
         return cut_yolov5_head.cut_head(input_path, output_path)
+
+    pose_points, _, _ = cut_yolov8_pose_head.find_cut_points(model)
+    if pose_points:
+        print('[cut_yolo_head] detected YOLOv8-pose three-scale head')
+        return cut_yolov8_pose_head.cut_head(input_path, output_path)
 
     print('[cut_yolo_head] trying YOLOv8/11 DFL head')
     if cut_yolov8_head.cut_head(str(input_path), str(output_path)):
@@ -43,7 +49,7 @@ def main():
         sys.exit('input not found: {}'.format(input_path))
     result = cut_head(input_path, output_path)
     if result is False:
-        sys.exit('no supported YOLOv5 or YOLOv8/11 head found')
+        sys.exit('no supported YOLOv5, YOLOv8/11, or YOLOv8-pose head found')
 
 
 if __name__ == '__main__':

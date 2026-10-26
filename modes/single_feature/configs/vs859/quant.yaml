@@ -1,0 +1,31 @@
+model:
+  onnx_model: modes/single_feature/model/osnet_x0_25_full_bs256_no_contiguous_compat.onnx
+
+work_mode: PTQ
+
+quant:
+  activation:
+    observer: MinMaxObserver
+    dtype: int16
+    symmetry: True
+  weight:
+    observer: MinMaxObserver
+    dtype: int16
+    symmetry: True
+    per_channel: True
+
+dataset:
+  calibrate:
+    root: modes/single_feature/feature_dataset_rgb
+    calibrate_num_sampler: 2
+    batch_size: 1
+    num_worker: 1
+  transform:
+    resize: [256, 128]
+    crop: [256, 128]
+    mean: [0.0, 0.0, 0.0]
+    # ToTensor scales images to [0, 1]. The ONNX graph expects [0, 255]
+    # before applying its internal pixel_mean/pixel_std normalization.
+    std: [0.0039215686, 0.0039215686, 0.0039215686]
+
+out_dir: modes/single_feature/outputs/quant/

@@ -131,6 +131,7 @@ PROCESSED_SUFFIXES = (
     '_deploy_model.onnx',
     '_simplified.onnx',
     '_opset13.onnx',
+    '_statlas.onnx',
     '_fp32.onnx',
     '_rknn.onnx',
     '_3input.onnx',

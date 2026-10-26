@@ -1,0 +1,31 @@
+model:
+  onnx_model: modes/single_jersey/model/jersey_number_classify_finetune_20260914_181209_statlas.onnx
+
+work_mode: PTQ
+
+quant:
+  activation:
+    observer: MinMaxObserver
+    dtype: int16
+    symmetry: True
+  weight:
+    observer: MinMaxObserver
+    dtype: int16
+    symmetry: True
+    per_channel: True
+
+dataset:
+  calibrate:
+    root: modes/single_jersey/datasets/calibration/images
+    calibrate_num_sampler: 20
+    batch_size: 1
+    num_worker: 1
+  transform:
+    resize: [128, 128]
+    crop: [128, 128]
+    # MobileNetV3 ImageNet preprocessing, applied after ToTensor scales RGB
+    # pixels to [0, 1].
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+
+out_dir: modes/single_jersey/outputs/quant/

@@ -14,7 +14,7 @@ input:
   # Compile dynamic NV12 resize and YOLO into one FlexiBin. PicInfo provides
   # each frame's actual dimensions; these values only bound accepted input.
   hardware_resize:
-    enabled: true
+    enabled: false
     dynamic: true
     padding_value: 114
     max_width: 4096

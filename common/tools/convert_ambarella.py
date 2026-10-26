@@ -429,55 +429,92 @@ def _patch_dynamic_resize_vas(path, input_name, model_size, padding_value):
     dzoom_y = input_name + "_dzoom_y"
     dzoom_uv = input_name + "_dzoom_uv"
     source = path.read_text(encoding="utf-8")
-    if ("VP_variableresamp({}, {}".format(source_y, dzoom_y) in source and
-            "VP_variableresamp({}, {}".format(source_uv, dzoom_uv) in source):
+    if ("VP_input({}, uint32_t".format(dzoom_y) in source and
+            "VP_input({}, uint32_t".format(dzoom_uv) in source):
         return
 
-    first_resamp = source.index("    VP_resamp({}".format(source_y))
-    source = source[:first_resamp] + (
-        "    VP_input({}, uint32_t, vector(1, 1, 1, 4));\n\n".format(
-            dzoom_y)) + source[first_resamp:]
-    second_resamp = source.index("    VP_resamp({}".format(source_uv))
-    source = source[:second_resamp] + (
-        "    VP_input({}, uint32_t, vector(1, 1, 1, 4));\n\n".format(
-            dzoom_uv)) + source[second_resamp:]
-
-    def replace_resamp(text, image, dzoom, output, out_width, out_height):
+    def replace_resamp(text, source_input, dzoom, output, out_width,
+                       out_height, padding):
+        # DRA may insert a format-conversion primitive before resize, so the
+        # VP_resamp input is not necessarily the original Y/UV tensor. Match
+        # the stable resize output and preserve its generated data format.
         pattern = re.compile(
-            r"    VP_resamp\(" + re.escape(image) +
-            r",\s*\n.*?\n\s*\);", re.DOTALL)
-        padding = padding_value if image == source_y else 128
-        replacement = (
-            "    VP_variableresamp({image}, {dzoom},\n"
-            "              VP_tensor({output}, u8(0), "
-            "vector(1, {channels}, {height}, {width}), __sparsity = 0.00),\n"
-            "              replicate_w = false,\n"
-            "              replicate_h = false,\n"
-            "              resamp_mode = 0,\n"
-            "              out_w = {width},\n"
-            "              out_h = {height},\n"
-            "              padding_constant = {padding}.0\n"
-            "             );"
-        ).format(image=image, dzoom=dzoom, output=output,
-                 channels=1 if image == source_y else 2,
-                 width=out_width, height=out_height, padding=padding)
+            r"    VP_resamp\((?P<image>[A-Za-z_][A-Za-z0-9_]*),\s*\n"
+            r"(?P<tensor>\s*VP_tensor\(" + re.escape(output) +
+            r",[^\n]*\),)\n.*?\n\s*\);", re.DOTALL)
+        match = pattern.search(text)
+        if match is None:
+            raise SystemExit(
+                "Ambarella dynamic resize could not find the VP_resamp "
+                "producing {} from {} in {}".format(
+                    output, source_input, path))
+
+        resamp_input = match.group("image")
+        bypassed_conversion = resamp_input != source_input
+        if bypassed_conversion:
+            # A global FP16 DRA policy can insert a VP_muli type conversion
+            # before resize. Keeping that conversion would make the maximum-
+            # sized Y/UV surface FP16 and can exceed CV7 VMEM. Variable resize
+            # can consume the original UINT8 plane directly; its small output
+            # retains CNNGen's selected format for the model body.
+            producer = re.compile(
+                r"    // primitive \d+\n"
+                r"    VP_muli\(" + re.escape(source_input) +
+                r",\s*\n.*?VP_tensor\(" + re.escape(resamp_input) +
+                r",[^\n]*\),\n.*?\n\s*\);\n\n", re.DOTALL)
+            text, producer_count = producer.subn("", text, count=1)
+            if producer_count != 1:
+                raise SystemExit(
+                    "Ambarella dynamic resize cannot bypass the generated "
+                    "format conversion from {} to {} in {}".format(
+                        source_input, resamp_input, path))
+
+        def replacement(match):
+            tensor = match.group("tensor")
+            if bypassed_conversion:
+                tensor, format_count = re.subn(
+                    r"(VP_tensor\(" + re.escape(output) + r",\s*)"
+                    r"(?:data_format_ex\([^)]*\)|[A-Za-z0-9_]+\([^)]*\)|"
+                    r"[A-Za-z0-9_]+)",
+                    r"\1u8(0)", tensor, count=1)
+                if format_count != 1:
+                    raise SystemExit(
+                        "Ambarella dynamic resize cannot preserve UINT8 "
+                        "format for {} in {}".format(output, path))
+            return (
+                "    VP_input({dzoom}, uint32_t, vector(1, 1, 1, 4));\n\n"
+                "    VP_variableresamp({image}, {dzoom},\n"
+                "{tensor}\n"
+                "              replicate_w = false,\n"
+                "              replicate_h = false,\n"
+                "              resamp_mode = 0,\n"
+                "              out_w = {width},\n"
+                "              out_h = {height},\n"
+                "              padding_constant = {padding}.0\n"
+                "             );"
+            ).format(image=source_input, dzoom=dzoom,
+                     tensor=tensor, width=out_width,
+                     height=out_height, padding=padding)
+
         text, count = pattern.subn(replacement, text, count=1)
         if count != 1:
             raise SystemExit(
-                "Ambarella dynamic resize could not find VP_resamp({}) in {}"
-                .format(image, path))
+                "Ambarella dynamic resize could not find the VP_resamp "
+                "producing {} from {} in {}".format(
+                    output, source_input, path))
         return text
 
     source = replace_resamp(
-        source, source_y, dzoom_y, resized_y, model_width, model_height)
+        source, source_y, dzoom_y, resized_y, model_width, model_height,
+        padding_value)
     source = replace_resamp(
         source, source_uv, dzoom_uv, resized_uv,
-        model_width // 2, model_height // 2)
+        model_width // 2, model_height // 2, 128)
     path.write_text(source, encoding="utf-8")
 
 
-def _patch_dynamic_resize_cvtask(c_path, h_path, task_name, model_size,
-                                 max_size):
+def _patch_dynamic_resize_cvtask(c_path, h_path, task_name, input_name,
+                                 model_size, max_size):
     """Make the generated PicInfo task derive resize parameters per frame."""
     model_width, model_height = model_size
     max_width, max_height = max_size
@@ -581,16 +618,17 @@ def _patch_dynamic_resize_cvtask(c_path, h_path, task_name, model_size,
                 status, 0);
         return ERRCODE_GENERIC;
     }}
-    {task_name}_r_args->images_dzoom_y_dxaddr =
+    {task_name}_r_args->{input_name}_dzoom_y_dxaddr =
         pCVTaskEnv->DRAM_temporary_scratchpad_dxaddr;
-    {task_name}_r_args->images_dzoom_y_dxofs =
+    {task_name}_r_args->{input_name}_dzoom_y_dxofs =
         visorc_offsetof(struct DRAM_temporary_scratchpad, dzoom_y);
-    {task_name}_r_args->images_dzoom_uv_dxaddr =
+    {task_name}_r_args->{input_name}_dzoom_uv_dxaddr =
         pCVTaskEnv->DRAM_temporary_scratchpad_dxaddr;
-    {task_name}_r_args->images_dzoom_uv_dxofs =
+    {task_name}_r_args->{input_name}_dzoom_uv_dxofs =
         visorc_offsetof(struct DRAM_temporary_scratchpad, dzoom_uv);
 
-""".format(task_name=task_name, resize_math=resize_math.rstrip())
+""".format(task_name=task_name, input_name=input_name,
+           resize_math=resize_math.rstrip())
     if "Runtime resize parameters use signed VP 19.13" not in source:
         source = source[:feedback_start] + dynamic_block + source[feedback_end:]
 
@@ -761,7 +799,7 @@ def _enable_dynamic_hardware_resize(workdir, network, input_name, model_size,
 
     _patch_dynamic_resize_cvtask(
         task_dir / "task_0_cvtask.c", task_dir / "task_0_cvtask.h",
-        "task_0", model_size, max_size)
+        "task_0", input_name, model_size, max_size)
     task_manifest = task_dir / "task_0_cvtask.mnft"
     manifest_lines = task_manifest.read_text(encoding="utf-8").splitlines()
     task_manifest.write_text(

@@ -1,0 +1,42 @@
+# Auto-generated YOLOv8-pose head-cut decode spec.
+family: yolov8_pose
+input: [1, 3, 256, 128]
+num_outputs: 7
+outputs:
+  - scale: [32, 16]
+    stride: 8
+    box:
+      name: /model.22/cv2.0/cv2.0.2/Conv_output_0
+      shape: [1, 64, 32, 16]
+      reg_max: 16
+    cls:
+      name: /model.22/cv3.0/cv3.0.2/Conv_output_0
+      shape: [1, 4, 32, 16]
+      nc: 4
+  - scale: [16, 8]
+    stride: 16
+    box:
+      name: /model.22/cv2.1/cv2.1.2/Conv_output_0
+      shape: [1, 64, 16, 8]
+      reg_max: 16
+    cls:
+      name: /model.22/cv3.1/cv3.1.2/Conv_output_0
+      shape: [1, 4, 16, 8]
+      nc: 4
+  - scale: [8, 4]
+    stride: 32
+    box:
+      name: /model.22/cv2.2/cv2.2.2/Conv_output_0
+      shape: [1, 64, 8, 4]
+      reg_max: 16
+    cls:
+      name: /model.22/cv3.2/cv3.2.2/Conv_output_0
+      shape: [1, 4, 8, 4]
+      nc: 4
+keypoints:
+  name: /model.22/Concat_output_0
+  shape: [1, 63, 672]
+  layout: "[1, keypoint_count * dimensions, sum(H * W)]"
+  dimensions: 3
+  count: 21
+  scale_lengths: [512, 128, 32]

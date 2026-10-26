@@ -1,0 +1,35 @@
+project: cv7
+template_dir: auto
+adk_path: /opt/cvtools/sample_nn_diag/diags/onnx/yolo_v8_s_ox/../../../../adk
+framework_dir: dependencies/ambacv
+model: modes/single_feature/osnet_x0_25_full_bs256_no_contiguous.onnx
+prefer_headcut: false
+model_category: osnet
+input:
+  images: modes/basketball/datasets/calibration/images
+  sample_count: 20
+  color_format: 1
+  # The ONNX graph performs (RGB - pixel_mean) / pixel_std internally and
+  # therefore expects RGB values in the 0-255 range.
+  scale: 1.0
+  yuv420: true
+  hardware_resize:
+    enabled: true
+    dynamic: true
+    padding_value: 114
+    # Feature extraction consumes the original person ROI through PicInfo.
+    # Keep enough height for tall boxes without falling back to CPU resize.
+    max_width: 1280
+    max_height: 1024
+  roi_scale: 0
+  roi_x: 9999
+  roi_y: 9999
+dra:
+  mode: 2
+  # The feature extractor must remain FP16 for both activations and weights.
+  options: act-force-fp16,coeff-force-fp16
+io:
+  mode: 1
+output:
+  dram_pitch_alignment: 1
+output_dir: modes/single_feature/outputs/compile/ambarella
