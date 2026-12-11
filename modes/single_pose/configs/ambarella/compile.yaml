@@ -2,7 +2,7 @@ project: cv7
 template_dir: auto
 adk_path: /opt/cvtools/sample_nn_diag/diags/onnx/yolo_v8_s_ox/../../../../adk
 framework_dir: dependencies/ambacv
-model: modes/single_pose/v8n_pose_none_ok_palm_peace_h256_w128_20251022.onnx
+model: modes/single_pose/model/v8n_pose_none_ok_palm_peace_h256_w128_20251022.onnx
 # Split each scale into raw bbox/class branches and export one flattened raw
 # keypoint tensor (7 outputs, within CV7's 8-output task limit). The host must
 # perform DFL box decode and keypoint decode after inference.
@@ -14,14 +14,6 @@ input:
   color_format: 1
   scale: 255.0
   yuv420: true
-  hardware_resize:
-    enabled: true
-    dynamic: true
-    padding_value: 114
-    # Gesture inference consumes the original person ROI through PicInfo.
-    # Keep enough height for tall boxes without falling back to CPU resize.
-    max_width: 1280
-    max_height: 1024
   roi_scale: 0
   roi_x: 9999
   roi_y: 9999

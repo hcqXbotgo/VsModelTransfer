@@ -3,7 +3,7 @@ project: cv7
 template_dir: auto  # Generate the Makefile in outputs/compile/ambarella/work.
 adk_path: /opt/cvtools/sample_nn_diag/diags/onnx/yolo_v8_s_ox/../../../../adk
 framework_dir: dependencies/ambacv
-model: modes/basketball/model/yolov8n_detect_sperson_ball_hoop_ballhoop_h3328_w3328_20260818_best.onnx
+model: modes/basketball/model/yolov8n_detect-direct_sperson_ball_hoop_ballhoop_h3328_w3328_20261203_best.onnx
 prefer_headcut: true
 model_category: yolov8
 # Optional Ambarella simple-pruning ratio.  Uncomment to prune this fraction
@@ -17,16 +17,6 @@ input:
   # Generate the two-plane Y/UV picinfo input and let ADK insert its native
   # NV12-to-RGB preprocessing node before the RGB ONNX graph.
   yuv420: true
-  # Compile VP dynamic NV12 resize and the detector into one FlexiBin. The
-  # network still receives 3328x1024; runtime PicInfo may describe any input
-  # up to this bound.
-  hardware_resize:
-    enabled: true
-    dynamic: true
-    # Aspect-ratio mismatches are padded automatically with YOLO gray.
-    padding_value: 114
-    max_width: 4096
-    max_height: 2160
   # Used only when io.mode is 1 (picinfo). 9999 selects a centered ROI.
   roi_scale: 0
   roi_x: 9999
@@ -50,8 +40,9 @@ dra:
 # The converter maps this value to ADK's USR_SUPERDAG_TYPE and
 # USR_HEADER_FLAG when invoking make.
 io:
-  # CV7/CVAPI v7 supports plain (2) and picinfo (1), not recv-raw (0).
-  mode: 1
+  # Head-cut model has 9 outputs (>8): use header v3 so the runtime can split
+  # the combined output buffer back into the nine logical tensors.
+  mode: 3
 # Primary-output DRAM pitch alignment: 0=auto (CV7 defaults to 128-byte),
 # 1=contiguous/word-aligned, 2=32-byte aligned, 3=64-byte aligned.
 output:

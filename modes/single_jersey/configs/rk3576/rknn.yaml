@@ -1,0 +1,26 @@
+model:
+  onnx_model: modes/single_jersey/model/jersey_number_classify_finetune_20260914_181209.onnx
+
+target_platform: rk3576
+do_quantization: true
+
+quant:
+  # Preserve the 16-bit quantization policy used by the VS859 build.
+  dtype: w16a16i
+  algorithm: normal
+  method: channel
+  hybrid_level: 0
+  auto_hybrid: false
+
+build:
+  optimization_level: 3
+  float_dtype: float16
+
+dataset:
+  root: modes/single_jersey/datasets/calibration/images
+  sample_count: 20
+
+preprocess:
+  # RKNN receives uint8 RGB and applies (pixel / 255 - mean) / std.
+  mean: [0.485, 0.456, 0.406]
+  std: [0.229, 0.224, 0.225]

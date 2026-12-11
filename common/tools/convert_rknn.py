@@ -135,6 +135,8 @@ def _static_shapes(model):
 
 def classify_outputs(model):
     shapes = _static_shapes(model)
+    if len(shapes) == 1 and len(shapes[0]) == 2:
+        return 'classification'
     if (len(shapes) == 3 and all(len(shape) == 4 for shape in shapes) and
             all(shape[-1] % 3 == 0 for shape in shapes)):
         return 'yolov5_headcut'
@@ -248,6 +250,8 @@ def convert(config_path, platform, output_path, workspace):
     config_kwargs, build_kwargs = conversion_options(
         config, platform, head_type)
     do_quantization = build_kwargs['do_quantization']
+    precision = (config_kwargs['quantized_dtype'] if do_quantization
+                 else config_kwargs['float_dtype'])
     dataset_path = Path(output_path).with_suffix('.dataset.txt')
     images = (write_dataset(config, dataset_path, workspace)
               if do_quantization else [])
@@ -256,7 +260,7 @@ def convert(config_path, platform, output_path, workspace):
     print('RKNN platform: {}'.format(platform))
     print('input ONNX:   {}'.format(input_path))
     print('prepared:     {} ({})'.format(prepared_path, head_type))
-    print('precision:    {}'.format('int8' if do_quantization else 'fp'))
+    print('precision:    {}'.format(precision))
     print('quant config: dtype={}, algorithm={}, method={}, hybrid={}'.format(
         config_kwargs['quantized_dtype'],
         config_kwargs['quantized_algorithm'],
@@ -280,7 +284,7 @@ def convert(config_path, platform, output_path, workspace):
 
     manifest = {
         'platform': platform,
-        'precision': 'int8' if do_quantization else 'fp',
+        'precision': precision,
         'head_type': head_type,
         'source_onnx': str(input_path),
         'prepared_onnx': str(prepared_path),

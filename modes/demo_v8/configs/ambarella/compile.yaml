@@ -2,23 +2,16 @@ project: cv7
 template_dir: auto  # Generate the Makefile in outputs/compile/ambarella/work.
 adk_path: /opt/cvtools/sample_nn_diag/diags/onnx/yolo_v8_s_ox/../../../../adk
 framework_dir: dependencies/ambacv
-model: modes/demo_v8/model/yolov8n_detect_sperson_ball_hoop_ballhoop_h960_w960_20260720-2_best_opset13_fp32_cut_raw_headcut_raw.onnx
+model: modes/demo_v8/model/yolov8n_detect-auxCrop_sperson_ball_hoop_ballhoop_h960_w960_20261116_best.onnx
 prefer_headcut: true
 model_category: yolov8
+flexidag_priority: 7
 input:
   images: modes/basketball/datasets/calibration/images
   sample_count: 20
   color_format: 1
   scale: 255.0
   yuv420: true
-  # Compile dynamic NV12 resize and YOLO into one FlexiBin. PicInfo provides
-  # each frame's actual dimensions; these values only bound accepted input.
-  hardware_resize:
-    enabled: false
-    dynamic: true
-    padding_value: 114
-    max_width: 4096
-    max_height: 2160
   roi_scale: 0
   roi_x: 9999
   roi_y: 9999

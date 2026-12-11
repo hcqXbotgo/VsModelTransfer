@@ -1,0 +1,27 @@
+project: cv7
+template_dir: auto
+adk_path: /opt/cvtools/sample_nn_diag/diags/onnx/yolo_v8_s_ox/../../../../adk
+framework_dir: dependencies/ambacv
+# This Ambarella-specific graph applies ImageNet mean/std internally after the
+# compiler's scalar RGB / 255 preprocessing.
+model: modes/single_jersey/model/jersey_number_classify_finetune_20260914_181209_ambarella.onnx
+prefer_headcut: false
+model_category: mobilenetv3
+input:
+  images: modes/single_jersey/datasets/calibration/images
+  sample_count: 20
+  color_format: 1
+  scale: 255.0
+  yuv420: true
+  roi_scale: 0
+  roi_x: 9999
+  roi_y: 9999
+dra:
+  mode: 2
+  # Keep the INT16 policy used by the VS859 version of this classifier.
+  options: act-force-fx16,coeff-force-fx16
+io:
+  mode: 1
+output:
+  dram_pitch_alignment: 1
+output_dir: modes/single_jersey/outputs/compile/ambarella
